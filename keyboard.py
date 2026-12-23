@@ -62,11 +62,19 @@ kCGHIDEventTap = 0
 kCGEventLeftMouseDown = 1
 kCGEventLeftMouseUp = 2
 kCGMouseButtonLeft = 0
+kCGEventRightMouseDown = 3
+kCGEventRightMouseUp = 4
+kCGMouseButtonRight = 1
 
 kCGEventMouseMoved = 5
 kCGMouseEventClickState = 1
 
 kCGEventFlagMaskCommand = 0x00100000
+
+MOUSE_BUTTONS = {
+    "left": (kCGMouseButtonLeft, kCGEventLeftMouseDown, kCGEventLeftMouseUp),
+    "right": (kCGMouseButtonRight, kCGEventRightMouseDown, kCGEventRightMouseUp),
+}
 
 # Mouse button state. The combined session state works for clicks made in any
 # application, not only clicks made in this terminal.
@@ -109,16 +117,21 @@ def press_key(key_code):
         cg.CFRelease(event)
 
 
-# Click at (x, y): move the cursor, then send left-button down and up
-def click(x, y, clicks=1):
+# Click at (x, y): move the cursor, then send button-down and button-up events.
+def click(x, y, clicks=1, button="left"):
+    try:
+        button_code, mouse_down, mouse_up = MOUSE_BUTTONS[button]
+    except KeyError as error:
+        raise ValueError(f"Unsupported mouse button: {button}") from error
+
     point = CGPoint(x, y)
-    move = cg.CGEventCreateMouseEvent(None, kCGEventMouseMoved, point, kCGMouseButtonLeft)
+    move = cg.CGEventCreateMouseEvent(None, kCGEventMouseMoved, point, button_code)
     cg.CGEventPost(kCGHIDEventTap, move)
     cg.CFRelease(move)
     time.sleep(0.05)
     for n in range(1, clicks + 1):
-        for event_type in (kCGEventLeftMouseDown, kCGEventLeftMouseUp):
-            event = cg.CGEventCreateMouseEvent(None, event_type, point, kCGMouseButtonLeft)
+        for event_type in (mouse_down, mouse_up):
+            event = cg.CGEventCreateMouseEvent(None, event_type, point, button_code)
             cg.CGEventSetIntegerValueField(event, kCGMouseEventClickState, n)
             cg.CGEventPost(kCGHIDEventTap, event)
             cg.CFRelease(event)
@@ -179,13 +192,22 @@ def get_mouse_location():
     return point.x, point.y
 
 
-def is_left_mouse_down():
-    """Return True while the physical left mouse button is held down."""
+def is_mouse_button_down(button="left"):
+    """Return True while the requested physical mouse button is held down."""
+    try:
+        button_code = MOUSE_BUTTONS[button][0]
+    except KeyError as error:
+        raise ValueError(f"Unsupported mouse button: {button}") from error
     return bool(
         cg.CGEventSourceButtonState(
-            kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft
+            kCGEventSourceStateCombinedSessionState, button_code
         )
     )
+
+
+def is_left_mouse_down():
+    """Return True while the physical left mouse button is held down."""
+    return is_mouse_button_down("left")
 
 
 def is_key_down(key_code):
