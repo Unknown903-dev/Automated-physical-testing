@@ -23,6 +23,7 @@ from keyboard import (
 PROFILE_DIR = Path(__file__).resolve().parent / "profiles"
 POLL_INTERVAL = 0.01
 MAX_RUNS = 100
+MOUSE_ABORT_DISTANCE = 25
 
 Profile = dict[str, Any]
 
@@ -79,6 +80,25 @@ def wait_or_escape(seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if is_key_down(ESCAPE):
+            return True
+        remaining = max(deadline - time.monotonic(), 0)
+        time.sleep(min(POLL_INTERVAL, remaining))
+    return False
+
+
+def wait_for_playback_abort(
+    seconds: float, expected_position: tuple[float, float]
+) -> bool:
+    """Return True if Escape is pressed or the mouse is deliberately moved."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if is_key_down(ESCAPE):
+            return True
+        x, y = get_mouse_location()
+        distance_squared = (x - expected_position[0]) ** 2 + (
+            y - expected_position[1]
+        ) ** 2
+        if distance_squared > MOUSE_ABORT_DISTANCE**2:
             return True
         remaining = max(deadline - time.monotonic(), 0)
         time.sleep(min(POLL_INTERVAL, remaining))
@@ -252,18 +272,18 @@ def display_changed(profile: Profile) -> bool:
 
 
 def play_clicks(clicks: list[ClickData], speed: float) -> bool:
-    """Play one sequence; return False if the user cancels with Escape."""
+    """Play one sequence; return False if the user cancels playback."""
     previous_time = 0.0
+    expected_position = get_mouse_location()
     for index, click_data in enumerate(clicks, start=1):
         recorded_time = float(click_data.get("time", previous_time))
         delay = min(max(recorded_time - previous_time, 0.05) / speed, 5.0)
-        if wait_or_escape(delay):
+        if wait_for_playback_abort(delay, expected_position):
             return False
-        click(
-            float(click_data["x"]),
-            float(click_data["y"]),
-            button=click_data.get("button", "left"),
-        )
+        x = float(click_data["x"])
+        y = float(click_data["y"])
+        click(x, y, button=click_data.get("button", "left"))
+        expected_position = (x, y)
         previous_time = recorded_time
         print(f"  Click {index}/{len(clicks)}")
     return True
@@ -290,6 +310,7 @@ def run_profile() -> None:
 
     runs, speed, gap = playback_options()
     print(f"Running '{path.stem}' in 3 seconds. Press Escape to cancel.")
+    print("Once playback starts, moving the mouse will also stop it.")
     if wait_or_escape(3):
         print("Playback cancelled.")
         return
@@ -302,9 +323,11 @@ def run_profile() -> None:
             print("Playback cancelled.")
             return
         record_run_result(path, profile, "completed")
-        if run_number < runs and wait_or_escape(gap):
-            print("Playback cancelled.")
-            return
+        if run_number < runs:
+            final_position = (float(clicks[-1]["x"]), float(clicks[-1]["y"]))
+            if wait_for_playback_abort(gap, final_position):
+                print("Playback cancelled.")
+                return
     print("Profile finished.")
 
 

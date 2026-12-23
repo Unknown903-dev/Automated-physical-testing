@@ -74,13 +74,13 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(renamed.exists())
         self.assertEqual(app.load_profile(renamed)["name"], "renamed")
 
-    @patch.object(app, "wait_or_escape", return_value=False)
+    @patch.object(app, "wait_for_playback_abort", return_value=False)
     @patch.object(app, "click")
     def test_plays_click_sequence(self, mouse_click, _wait):
         self.assertTrue(app.play_clicks(self.clicks, speed=1.0))
         mouse_click.assert_called_once_with(10.5, 20.25, button="left")
 
-    @patch.object(app, "wait_or_escape", return_value=False)
+    @patch.object(app, "wait_for_playback_abort", return_value=False)
     @patch.object(app, "click")
     def test_plays_right_click(self, mouse_click, _wait):
         clicks = [{"x": 5, "y": 6, "time": 0.1, "button": "right"}]
@@ -88,6 +88,17 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(app.play_clicks(clicks, speed=1.0))
 
         mouse_click.assert_called_once_with(5.0, 6.0, button="right")
+
+    @patch.object(app, "get_mouse_location", return_value=(130.0, 100.0))
+    @patch.object(app, "is_key_down", return_value=False)
+    def test_mouse_movement_aborts_playback_wait(self, _key_down, _mouse_location):
+        self.assertTrue(app.wait_for_playback_abort(1.0, (100.0, 100.0)))
+
+    @patch.object(app, "wait_for_playback_abort", return_value=True)
+    @patch.object(app, "click")
+    def test_mouse_abort_prevents_next_click(self, mouse_click, _wait):
+        self.assertFalse(app.play_clicks(self.clicks, speed=1.0))
+        mouse_click.assert_not_called()
 
     @patch.object(app.time, "sleep")
     @patch.object(app, "get_mouse_location", return_value=(12.0, 34.0))
