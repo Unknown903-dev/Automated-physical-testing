@@ -127,6 +127,14 @@ def load_profile(path: Path) -> Profile:
                 float(click_data["time"])
             if click_data.get("button", "left") not in ("left", "right"):
                 raise ValueError("unsupported mouse button")
+        run_history = profile.get("run_history")
+        if run_history is not None:
+            if not isinstance(run_history, dict):
+                raise TypeError("'run_history' must be an object")
+            for field in ("attempts", "completed", "cancelled"):
+                int(run_history.get(field, 0))
+            if run_history.get("last_status") not in (None, "completed", "cancelled"):
+                raise ValueError("unsupported run status")
         return profile
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
         raise ValueError(f"Could not read profile '{path.stem}': {error}") from error
@@ -290,12 +298,29 @@ def run_profile() -> None:
         if runs > 1:
             print(f"Run {run_number}/{runs}")
         if not play_clicks(clicks, speed):
+            record_run_result(path, profile, "cancelled")
             print("Playback cancelled.")
             return
+        record_run_result(path, profile, "completed")
         if run_number < runs and wait_or_escape(gap):
             print("Playback cancelled.")
             return
     print("Profile finished.")
+
+
+def record_run_result(path: Path, profile: Profile, status: str) -> None:
+    """Update a profile's compact playback statistics."""
+    if status not in ("completed", "cancelled"):
+        raise ValueError(f"Unsupported run status: {status}")
+
+    run_history = profile.setdefault("run_history", {})
+    run_history["attempts"] = int(run_history.get("attempts", 0)) + 1
+    run_history[status] = int(run_history.get(status, 0)) + 1
+    run_history["last_status"] = status
+    run_history["last_run_at"] = datetime.now(timezone.utc).isoformat(
+        timespec="seconds"
+    )
+    write_profile(path, profile)
 
 
 def print_profile_details(path: Path, profile: Profile) -> None:
@@ -307,6 +332,17 @@ def print_profile_details(path: Path, profile: Profile) -> None:
     display = profile.get("display")
     if isinstance(display, dict):
         print(f"Display: {display.get('width')} x {display.get('height')}")
+    run_history = profile.get("run_history")
+    if isinstance(run_history, dict) and run_history.get("attempts"):
+        completed = int(run_history.get("completed", 0))
+        attempts = int(run_history["attempts"])
+        print(f"Runs: {completed} completed / {attempts} attempted")
+        print(
+            f"Last run: {run_history.get('last_run_at')} "
+            f"({run_history.get('last_status')})"
+        )
+    else:
+        print("Runs: Never")
 
 
 def click_delays(clicks: list[ClickData]) -> list[float]:

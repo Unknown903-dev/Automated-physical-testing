@@ -19,6 +19,8 @@ if you want to change the speed, repeat the profile, or add time between runs.
 The **Manage profiles** menu shows profile details and provides simple click
 editing, rename, and delete actions. The click editor can remove accidental
 clicks or change their order without requiring you to record the profile again.
+Profile details also show how many playback attempts completed and the result
+of the most recent run.
 
 Profiles are JSON files created in the local `profiles/` directory. That
 directory is ignored by Git so machine-specific coordinates are not committed.

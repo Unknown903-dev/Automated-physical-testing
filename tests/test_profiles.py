@@ -117,6 +117,67 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.load_profile(path)
 
+    @patch.object(app, "get_main_display_size", return_value=(1920, 1080))
+    def test_records_completed_and_cancelled_runs(self, _display_size):
+        path = app.save_profile("history", self.clicks)
+        profile = app.load_profile(path)
+
+        app.record_run_result(path, profile, "completed")
+        app.record_run_result(path, profile, "completed")
+        app.record_run_result(path, profile, "cancelled")
+
+        history = app.load_profile(path)["run_history"]
+        self.assertEqual(history["attempts"], 3)
+        self.assertEqual(history["completed"], 2)
+        self.assertEqual(history["cancelled"], 1)
+        self.assertEqual(history["last_status"], "cancelled")
+        self.assertIn("last_run_at", history)
+
+    def test_rejects_invalid_run_history(self):
+        path = app.PROFILE_DIR / "bad_history.json"
+        path.write_text(json.dumps({"clicks": self.clicks, "run_history": []}))
+
+        with self.assertRaises(ValueError):
+            app.load_profile(path)
+
+    def test_rejects_unknown_run_result(self):
+        with self.assertRaises(ValueError):
+            app.record_run_result(Path("unused.json"), {}, "unknown")
+
+    @patch.object(app, "get_main_display_size", return_value=(1920, 1080))
+    def test_completed_playback_updates_history(self, _display_size):
+        path = app.save_profile("completed", self.clicks)
+
+        with (
+            patch.object(app, "choose_profile", return_value=path),
+            patch.object(app, "display_changed", return_value=False),
+            patch.object(app, "playback_options", return_value=(1, 1.0, 0.0)),
+            patch.object(app, "wait_or_escape", return_value=False),
+            patch.object(app, "play_clicks", return_value=True),
+        ):
+            app.run_profile()
+
+        history = app.load_profile(path)["run_history"]
+        self.assertEqual(history["completed"], 1)
+        self.assertEqual(history["attempts"], 1)
+
+    @patch.object(app, "get_main_display_size", return_value=(1920, 1080))
+    def test_cancelled_playback_updates_history(self, _display_size):
+        path = app.save_profile("cancelled", self.clicks)
+
+        with (
+            patch.object(app, "choose_profile", return_value=path),
+            patch.object(app, "display_changed", return_value=False),
+            patch.object(app, "playback_options", return_value=(1, 1.0, 0.0)),
+            patch.object(app, "wait_or_escape", return_value=False),
+            patch.object(app, "play_clicks", return_value=False),
+        ):
+            app.run_profile()
+
+        history = app.load_profile(path)["run_history"]
+        self.assertEqual(history["cancelled"], 1)
+        self.assertEqual(history["attempts"], 1)
+
     def test_moves_click_and_preserves_step_delays(self):
         clicks = [
             {"x": 1, "y": 1, "time": 1.0},
