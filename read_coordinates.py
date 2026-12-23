@@ -1,17 +1,31 @@
-"""Record and replay named mouse-click profiles on macOS."""
+"""Record, manage, and replay named mouse-click profiles on macOS."""
 
 from __future__ import annotations
 
 import json
 import re
 import time
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
-from keyboard import ESCAPE, Click, get_mouse_location, is_key_down, is_left_mouse_down
+from keyboard import (
+    ESCAPE,
+    click,
+    get_main_display_size,
+    get_mouse_location,
+    has_accessibility_permission,
+    is_key_down,
+    is_left_mouse_down,
+)
 
 
 PROFILE_DIR = Path(__file__).resolve().parent / "profiles"
 POLL_INTERVAL = 0.01
+MAX_RUNS = 100
+
+Profile = dict[str, Any]
+ClickData = dict[str, float]
 
 
 def profile_path(name: str) -> Path:
@@ -27,11 +41,12 @@ def available_profiles() -> list[Path]:
     return sorted(PROFILE_DIR.glob("*.json"), key=lambda path: path.stem.lower())
 
 
-def record_clicks() -> list[dict[str, float]]:
+def record_clicks() -> list[ClickData]:
     """Record global left-button presses until Escape is pressed."""
-    clicks: list[dict[str, float]] = []
+    clicks: list[ClickData] = []
     was_down = is_left_mouse_down()
     started_at = time.monotonic()
+
     while not is_key_down(ESCAPE):
         is_down = is_left_mouse_down()
         if is_down and not was_down:
@@ -43,7 +58,7 @@ def record_clicks() -> list[dict[str, float]]:
                     "time": round(time.monotonic() - started_at, 3),
                 }
             )
-            print(f"  saved click {len(clicks)}: ({x:.0f}, {y:.0f})")
+            print(f"  Saved click {len(clicks)}: ({x:.0f}, {y:.0f})")
         was_down = is_down
         time.sleep(POLL_INTERVAL)
     return clicks
@@ -55,28 +70,64 @@ def wait_or_escape(seconds: float) -> bool:
     while time.monotonic() < deadline:
         if is_key_down(ESCAPE):
             return True
-        time.sleep(min(POLL_INTERVAL, max(deadline - time.monotonic(), 0)))
+        remaining = max(deadline - time.monotonic(), 0)
+        time.sleep(min(POLL_INTERVAL, remaining))
     return False
 
 
-def save_profile(name: str, clicks: list[dict[str, float]]) -> Path:
-    path = profile_path(name)
+def new_profile(name: str, clicks: list[ClickData]) -> Profile:
+    width, height = get_main_display_size()
+    profile = {
+        "version": 1,
+        "name": name.strip(),
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "clicks": clicks,
+    }
+    if width > 0 and height > 0:
+        profile["display"] = {"width": width, "height": height}
+    return profile
+
+
+def write_profile(path: Path, profile: Profile) -> None:
+    """Safely write a profile without leaving a partially written JSON file."""
     PROFILE_DIR.mkdir(exist_ok=True)
-    contents = {"name": name.strip(), "clicks": clicks}
-    path.write_text(json.dumps(contents, indent=2) + "\n", encoding="utf-8")
+    temporary_path = path.with_suffix(".json.tmp")
+    contents = json.dumps(profile, indent=2) + "\n"
+    temporary_path.write_text(contents, encoding="utf-8")
+    temporary_path.replace(path)
+
+
+def save_profile(name: str, clicks: list[ClickData]) -> Path:
+    path = profile_path(name)
+    write_profile(path, new_profile(name, clicks))
     return path
 
 
-def load_profile(path: Path) -> list[dict[str, float]]:
+def load_profile(path: Path) -> Profile:
+    """Load a profile, including profiles created by the original version."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        clicks = data["clicks"]
-        for click in clicks:
-            float(click["x"])
-            float(click["y"])
-        return clicks
+        profile = json.loads(path.read_text(encoding="utf-8"))
+        clicks = profile["clicks"]
+        if not isinstance(clicks, list):
+            raise TypeError("'clicks' must be a list")
+        for click_data in clicks:
+            float(click_data["x"])
+            float(click_data["y"])
+            if "time" in click_data:
+                float(click_data["time"])
+        return profile
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
         raise ValueError(f"Could not read profile '{path.stem}': {error}") from error
+
+
+def describe_profile(path: Path) -> str:
+    try:
+        profile = load_profile(path)
+        count = len(profile["clicks"])
+        click_label = "click" if count == 1 else "clicks"
+        return f"{path.stem} ({count} {click_label})"
+    except ValueError:
+        return f"{path.stem} (unreadable)"
 
 
 def choose_profile() -> Path | None:
@@ -87,7 +138,7 @@ def choose_profile() -> Path | None:
 
     print("\nSaved profiles:")
     for index, path in enumerate(profiles, start=1):
-        print(f"  {index}. {path.stem}")
+        print(f"  {index}. {describe_profile(path)}")
 
     while True:
         choice = input("Select a profile number (or q to cancel): ").strip().lower()
@@ -106,11 +157,9 @@ def create_profile() -> None:
         print(error)
         return
 
-    if path.exists():
-        replace = input(f"'{path.stem}' already exists. Replace it? [y/N]: ").lower()
-        if replace != "y":
-            print("Save cancelled.")
-            return
+    if path.exists() and not confirm(f"'{path.stem}' already exists. Replace it?"):
+        print("Save cancelled.")
+        return
 
     print("\nSave mode starts in 3 seconds.")
     print("Click every location you want to save, then press Escape to stop.\n")
@@ -125,60 +174,197 @@ def create_profile() -> None:
     print(f"Saved {len(clicks)} click(s) as '{saved_path.stem}'.")
 
 
+def confirm(message: str) -> bool:
+    return input(f"{message} [y/N]: ").strip().lower() == "y"
+
+
+def read_number(prompt: str, default: float, minimum: float, maximum: float) -> float:
+    while True:
+        value = input(prompt).strip()
+        if not value:
+            return default
+        try:
+            number = float(value)
+        except ValueError:
+            print("Please enter a number.")
+            continue
+        if minimum <= number <= maximum:
+            return number
+        print(f"Please enter a value from {minimum:g} to {maximum:g}.")
+
+
+def read_integer(prompt: str, default: int, minimum: int, maximum: int) -> int:
+    while True:
+        value = input(prompt).strip()
+        if not value:
+            return default
+        if value.isdigit() and minimum <= int(value) <= maximum:
+            return int(value)
+        print(f"Please enter a whole number from {minimum} to {maximum}.")
+
+
+def playback_options() -> tuple[int, float, float]:
+    customize = input(
+        "Press Enter to run once at normal speed, or c to customize: "
+    ).strip().lower()
+    if customize != "c":
+        return 1, 1.0, 0.0
+
+    runs = read_integer(f"Number of runs [1, max {MAX_RUNS}]: ", 1, 1, MAX_RUNS)
+    speed = read_number("Playback speed [1.0]: ", 1.0, 0.1, 10.0)
+    gap = 0.0
+    if runs > 1:
+        gap = read_number("Seconds between runs [1.0]: ", 1.0, 0.0, 60.0)
+    return runs, speed, gap
+
+
+def display_changed(profile: Profile) -> bool:
+    saved_display = profile.get("display")
+    if not isinstance(saved_display, dict):
+        return False
+    current_width, current_height = get_main_display_size()
+    if current_width <= 0 or current_height <= 0:
+        return False
+    return (
+        saved_display.get("width") != current_width
+        or saved_display.get("height") != current_height
+    )
+
+
+def play_clicks(clicks: list[ClickData], speed: float) -> bool:
+    """Play one sequence; return False if the user cancels with Escape."""
+    previous_time = 0.0
+    for index, click_data in enumerate(clicks, start=1):
+        recorded_time = float(click_data.get("time", previous_time))
+        delay = min(max(recorded_time - previous_time, 0.05) / speed, 5.0)
+        if wait_or_escape(delay):
+            return False
+        click(float(click_data["x"]), float(click_data["y"]))
+        previous_time = recorded_time
+        print(f"  Click {index}/{len(clicks)}")
+    return True
+
+
 def run_profile() -> None:
     path = choose_profile()
     if path is None:
         return
     try:
-        clicks = load_profile(path)
+        profile = load_profile(path)
     except ValueError as error:
         print(error)
         return
 
+    clicks = profile["clicks"]
     if not clicks:
         print("That profile contains no clicks.")
         return
+    if display_changed(profile):
+        print("Warning: the main display size has changed since this was recorded.")
+        if not confirm("Run it anyway?"):
+            return
 
+    runs, speed, gap = playback_options()
     print(f"Running '{path.stem}' in 3 seconds. Press Escape to cancel.")
     if wait_or_escape(3):
         print("Playback cancelled.")
         return
-    previous_time = 0.0
-    for index, click in enumerate(clicks, start=1):
-        recorded_time = float(click.get("time", previous_time))
-        # Reproduce click timing, but avoid unexpectedly long saved pauses.
-        delay = min(max(recorded_time - previous_time, 0.05), 5.0)
-        if wait_or_escape(delay):
+
+    for run_number in range(1, runs + 1):
+        if runs > 1:
+            print(f"Run {run_number}/{runs}")
+        if not play_clicks(clicks, speed):
             print("Playback cancelled.")
             return
-        Click(float(click["x"]), float(click["y"]))
-        previous_time = recorded_time
-        print(f"  ran click {index}/{len(clicks)}")
+        if run_number < runs and wait_or_escape(gap):
+            print("Playback cancelled.")
+            return
     print("Profile finished.")
+
+
+def print_profile_details(path: Path, profile: Profile) -> None:
+    print(f"\nProfile: {profile.get('name') or path.stem}")
+    print(f"File: {path.name}")
+    print(f"Clicks: {len(profile['clicks'])}")
+    if profile.get("created_at"):
+        print(f"Created: {profile['created_at']}")
+    display = profile.get("display")
+    if isinstance(display, dict):
+        print(f"Display: {display.get('width')} x {display.get('height')}")
+
+
+def rename_profile(path: Path, profile: Profile) -> Path:
+    new_name = input("New profile name: ").strip()
+    try:
+        new_path = profile_path(new_name)
+    except ValueError as error:
+        print(error)
+        return path
+    if new_path != path and new_path.exists():
+        print(f"A profile named '{new_path.stem}' already exists.")
+        return path
+
+    profile["name"] = new_name
+    write_profile(new_path, profile)
+    if new_path != path:
+        path.unlink()
+    print(f"Renamed profile to '{new_path.stem}'.")
+    return new_path
+
+
+def manage_profiles() -> None:
+    path = choose_profile()
+    if path is None:
+        return
+    try:
+        profile = load_profile(path)
+    except ValueError as error:
+        print(error)
+        return
+
+    while True:
+        print_profile_details(path, profile)
+        choice = input("[r] Rename  [d] Delete  [b] Back: ").strip().lower()
+        if choice == "r":
+            path = rename_profile(path, profile)
+        elif choice == "d":
+            if confirm(f"Delete '{path.stem}' permanently?"):
+                path.unlink()
+                print("Profile deleted.")
+                return
+        elif choice == "b":
+            return
+        else:
+            print("Please choose r, d, or b.")
+
+
+def show_permission_warning() -> None:
+    if has_accessibility_permission():
+        return
+    print("\nPermission needed: macOS has not granted Accessibility access.")
+    print("Enable your terminal in System Settings > Privacy & Security >")
+    print("Accessibility, then restart the terminal.\n")
 
 
 def main() -> None:
     print("Mouse Profile Recorder")
-    save_now = input("Would you like to save a new profile? [y/N]: ").strip().lower()
-    if save_now == "y":
+    show_permission_warning()
+    if confirm("Would you like to save a new profile?"):
         create_profile()
 
+    actions = {"1": create_profile, "2": run_profile, "3": manage_profiles}
     while True:
         print("\n1. Save a new profile")
         print("2. Run a saved profile")
-        print("3. List saved profiles")
+        print("3. Manage profiles")
         print("q. Quit")
         choice = input("Choose an option: ").strip().lower()
-        if choice == "1":
-            create_profile()
-        elif choice == "2":
-            run_profile()
-        elif choice == "3":
-            profiles = available_profiles()
-            print("\n".join(path.stem for path in profiles) or "No saved profiles yet.")
-        elif choice == "q":
+        if choice == "q":
             print("Goodbye.")
             return
+        action = actions.get(choice)
+        if action:
+            action()
         else:
             print("Please choose 1, 2, 3, or q.")
 
