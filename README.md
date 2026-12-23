@@ -16,8 +16,9 @@ profile** to select and replay those clicks in the original order. Press
 
 Playback runs once at normal speed by default. Before playback, enter `c` only
 if you want to change the speed, repeat the profile, or add time between runs.
-The **Manage profiles** menu shows profile details and provides simple rename
-and delete actions.
+The **Manage profiles** menu shows profile details and provides simple click
+editing, rename, and delete actions. The click editor can remove accidental
+clicks or change their order without requiring you to record the profile again.
 
 Profiles are JSON files created in the local `profiles/` directory. That
 directory is ignored by Git so machine-specific coordinates are not committed.

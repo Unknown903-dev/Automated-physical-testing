@@ -80,6 +80,51 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(app.play_clicks(self.clicks, speed=1.0))
         mouse_click.assert_called_once_with(10.5, 20.25)
 
+    def test_moves_click_and_preserves_step_delays(self):
+        clicks = [
+            {"x": 1, "y": 1, "time": 1.0},
+            {"x": 2, "y": 2, "time": 1.5},
+            {"x": 3, "y": 3, "time": 3.0},
+        ]
+
+        app.move_click(clicks, source=2, destination=0)
+
+        self.assertEqual([item["x"] for item in clicks], [3, 1, 2])
+        self.assertEqual([item["time"] for item in clicks], [1.5, 2.5, 3.0])
+
+    def test_deletes_click_and_preserves_remaining_delays(self):
+        clicks = [
+            {"x": 1, "y": 1, "time": 1.0},
+            {"x": 2, "y": 2, "time": 1.5},
+            {"x": 3, "y": 3, "time": 3.0},
+        ]
+
+        app.delete_click(clicks, position=1)
+
+        self.assertEqual([item["x"] for item in clicks], [1, 3])
+        self.assertEqual([item["time"] for item in clicks], [1.0, 2.5])
+
+    def test_untimed_legacy_clicks_receive_safe_delays(self):
+        clicks = [{"x": 1, "y": 1}, {"x": 2, "y": 2}]
+
+        self.assertEqual(app.click_delays(clicks), [0.05, 0.05])
+
+    @patch.object(app, "get_main_display_size", return_value=(1920, 1080))
+    def test_step_editor_moves_and_saves_click(self, _display_size):
+        clicks = [
+            {"x": 1, "y": 1, "time": 0.5},
+            {"x": 2, "y": 2, "time": 1.0},
+        ]
+        path = app.save_profile("editable", clicks)
+        profile = app.load_profile(path)
+
+        with patch("builtins.input", side_effect=["m", "2", "1", "b"]):
+            app.edit_profile_steps(path, profile)
+
+        saved_profile = app.load_profile(path)
+        self.assertEqual([item["x"] for item in saved_profile["clicks"]], [2, 1])
+        self.assertIn("updated_at", saved_profile)
+
 
 if __name__ == "__main__":
     unittest.main()
