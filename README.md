@@ -37,3 +37,11 @@ macOS may require permission before a terminal can observe or generate global
 input. If clicks are not captured or replayed, enable the terminal application
 under **System Settings > Privacy & Security > Accessibility**, then restart the
 terminal.
+
+## Project structure
+
+- `read_coordinates.py` starts the application.
+- `mouse_profiles/cli.py` contains menus and user prompts.
+- `mouse_profiles/automation.py` handles recording, playback, and click editing.
+- `mouse_profiles/storage.py` validates and saves profile JSON files.
+- `mouse_profiles/models.py` defines the shared profile data types.

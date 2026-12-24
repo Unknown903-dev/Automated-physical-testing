@@ -1,0 +1,1 @@
+"""Mouse profile recorder package."""
