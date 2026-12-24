@@ -11,10 +11,18 @@ python3 read_coordinates.py
 
 Choose **Save a new profile**, enter a profile/file name, and click the points
 you want to record. Press **Escape** to leave save mode. Choose **Run a saved
-profile** to select and replay those clicks in the original order.
+profile** to select and replay those clicks in the original order. Press
+**Escape** at any time to cancel playback.
+
+Playback runs once at normal speed by default. Before playback, enter `c` only
+if you want to change the speed, repeat the profile, or add time between runs.
+The **Manage profiles** menu shows profile details and provides simple rename
+and delete actions.
 
 Profiles are JSON files created in the local `profiles/` directory. That
 directory is ignored by Git so machine-specific coordinates are not committed.
+New profiles remember the main display size and warn before running if that
+size has changed.
 
 ## macOS permission
 

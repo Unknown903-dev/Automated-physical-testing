@@ -5,8 +5,18 @@ import time
 # macOS CoreGraphics API
 cg = ctypes.cdll.LoadLibrary(ctypes.util.find_library("ApplicationServices"))
 
+
 class CGPoint(ctypes.Structure):
     _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+class CGSize(ctypes.Structure):
+    _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+
+
+class CGRect(ctypes.Structure):
+    _fields_ = [("origin", CGPoint), ("size", CGSize)]
+
 
 # Define the argument and return types for the CoreGraphics functions we will use
 cg.CGWarpMouseCursorPosition.argtypes = [CGPoint]
@@ -37,7 +47,11 @@ cg.CGEventSetIntegerValueField.argtypes = [ctypes.c_void_p, ctypes.c_uint32, cty
 cg.CGEventSetIntegerValueField.restype = None
 
 # Set the Unicode string for a keyboard event
-cg.CGEventKeyboardSetUnicodeString.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_uint16)]
+cg.CGEventKeyboardSetUnicodeString.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_ulong,
+    ctypes.POINTER(ctypes.c_uint16),
+]
 cg.CGEventKeyboardSetUnicodeString.restype = None
 
 
@@ -61,6 +75,12 @@ cg.CGEventSourceButtonState.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
 cg.CGEventSourceButtonState.restype = ctypes.c_bool
 cg.CGEventSourceKeyState.argtypes = [ctypes.c_uint32, ctypes.c_uint16]
 cg.CGEventSourceKeyState.restype = ctypes.c_bool
+cg.CGMainDisplayID.argtypes = []
+cg.CGMainDisplayID.restype = ctypes.c_uint32
+cg.CGDisplayBounds.argtypes = [ctypes.c_uint32]
+cg.CGDisplayBounds.restype = CGRect
+cg.AXIsProcessTrusted.argtypes = []
+cg.AXIsProcessTrusted.restype = ctypes.c_bool
 
 
 # Mac virtual key codes (kVK_* in Carbon's Events.h)
@@ -75,9 +95,11 @@ Letter_C = 0x08
 Letter_V = 0x09
 Command = 0x37
 
+
 # Move cursor
 def move_cursor(x, y):
     cg.CGWarpMouseCursorPosition(CGPoint(x, y))
+
 
 # Press and release a key
 def press_key(key_code):
@@ -86,8 +108,9 @@ def press_key(key_code):
         cg.CGEventPost(kCGHIDEventTap, event)
         cg.CFRelease(event)
 
+
 # Click at (x, y): move the cursor, then send left-button down and up
-def Click(x, y, clicks=1):
+def click(x, y, clicks=1):
     point = CGPoint(x, y)
     move = cg.CGEventCreateMouseEvent(None, kCGEventMouseMoved, point, kCGMouseButtonLeft)
     cg.CGEventPost(kCGHIDEventTap, move)
@@ -101,6 +124,11 @@ def Click(x, y, clicks=1):
             cg.CFRelease(event)
         time.sleep(0.05)
 
+
+# Backward-compatible name used by older scripts.
+Click = click
+
+
 # Press a key while holding Command (for example, Cmd+C or Cmd+V)
 def press_command_key(key_code):
     for key_down in (True, False):
@@ -108,6 +136,7 @@ def press_command_key(key_code):
         cg.CGEventSetFlags(event, kCGEventFlagMaskCommand if key_down else 0)
         cg.CGEventPost(kCGHIDEventTap, event)
         cg.CFRelease(event)
+
 
 # Type a Unicode character by creating a keyboard event with the character's UTF-16 code units
 def type_char(ch):
@@ -120,13 +149,16 @@ def type_char(ch):
         cg.CGEventPost(kCGHIDEventTap, event)
         cg.CFRelease(event)
 
+
 def type_text(text):
     for ch in text:
         type_char(ch)
         time.sleep(0.1)
 
+
 def copy():
     press_command_key(Letter_C)
+
 
 def paste():
     press_command_key(Letter_V)
@@ -162,10 +194,30 @@ def is_key_down(key_code):
         cg.CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, key_code)
     )
 
-cg.CGEventCreateScrollWheelEvent2.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32]
+
+def get_main_display_size():
+    """Return the main display size as integer width and height."""
+    bounds = cg.CGDisplayBounds(cg.CGMainDisplayID())
+    return round(bounds.size.width), round(bounds.size.height)
+
+
+def has_accessibility_permission():
+    """Return whether macOS trusts this process to control other applications."""
+    return bool(cg.AXIsProcessTrusted())
+
+
+cg.CGEventCreateScrollWheelEvent2.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_uint32,
+    ctypes.c_uint32,
+    ctypes.c_int32,
+    ctypes.c_int32,
+    ctypes.c_int32,
+]
 cg.CGEventCreateScrollWheelEvent2.restype = ctypes.c_void_p
 
 kCGScrollEventUnitPixel = 0
+
 
 def scroll_down(times=50, pixels=-200, delay=0.02):
     for _ in range(times):
@@ -173,6 +225,7 @@ def scroll_down(times=50, pixels=-200, delay=0.02):
         cg.CGEventPost(kCGHIDEventTap, event)
         cg.CFRelease(event)
         time.sleep(delay)
+
 
 # Put the current location in a file. Kept as a utility for callers that only
 # need to capture one point.
