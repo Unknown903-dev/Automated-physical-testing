@@ -271,6 +271,57 @@ def display_changed(profile: Profile) -> bool:
     )
 
 
+def scale_clicks(
+    clicks: list[ClickData],
+    saved_size: tuple[float, float],
+    current_size: tuple[float, float],
+) -> list[ClickData]:
+    """Return a scaled copy of click coordinates without changing the profile."""
+    x_scale = current_size[0] / saved_size[0]
+    y_scale = current_size[1] / saved_size[1]
+    scaled_clicks = []
+    for click_data in clicks:
+        scaled_click = click_data.copy()
+        scaled_click["x"] = round(float(click_data["x"]) * x_scale, 2)
+        scaled_click["y"] = round(float(click_data["y"]) * y_scale, 2)
+        scaled_clicks.append(scaled_click)
+    return scaled_clicks
+
+
+def prepare_clicks_for_display(profile: Profile) -> list[ClickData] | None:
+    """Offer safe playback choices when the main display size has changed."""
+    clicks = profile["clicks"]
+    saved_display = profile.get("display")
+    if not isinstance(saved_display, dict):
+        return clicks
+
+    saved_size = (
+        float(saved_display.get("width", 0)),
+        float(saved_display.get("height", 0)),
+    )
+    current_size = tuple(float(value) for value in get_main_display_size())
+    if min(*saved_size, *current_size) <= 0 or saved_size == current_size:
+        return clicks
+
+    print(
+        "Warning: display changed from "
+        f"{saved_size[0]:g} x {saved_size[1]:g} to "
+        f"{current_size[0]:g} x {current_size[1]:g}."
+    )
+    while True:
+        choice = input(
+            "[s] Scale coordinates  [o] Use originals  [c] Cancel: "
+        ).strip().lower()
+        if choice == "s":
+            print("Coordinates will be scaled for this run only.")
+            return scale_clicks(clicks, saved_size, current_size)
+        if choice == "o":
+            return clicks
+        if choice == "c":
+            return None
+        print("Please choose s, o, or c.")
+
+
 def play_clicks(clicks: list[ClickData], speed: float) -> bool:
     """Play one sequence; return False if the user cancels playback."""
     previous_time = 0.0
@@ -299,14 +350,13 @@ def run_profile() -> None:
         print(error)
         return
 
-    clicks = profile["clicks"]
-    if not clicks:
+    if not profile["clicks"]:
         print("That profile contains no clicks.")
         return
-    if display_changed(profile):
-        print("Warning: the main display size has changed since this was recorded.")
-        if not confirm("Run it anyway?"):
-            return
+    clicks = prepare_clicks_for_display(profile)
+    if clicks is None:
+        print("Playback cancelled.")
+        return
 
     runs, speed, gap = playback_options()
     print(f"Running '{path.stem}' in 3 seconds. Press Escape to cancel.")

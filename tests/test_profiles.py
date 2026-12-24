@@ -54,6 +54,40 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(app.display_changed(profile))
         self.assertFalse(app.display_changed({}))
 
+    def test_scales_click_copy_without_changing_profile(self):
+        clicks = [
+            {"x": 960, "y": 540, "time": 1.0, "button": "right"},
+        ]
+
+        scaled = app.scale_clicks(clicks, (1920, 1080), (1280, 720))
+
+        self.assertEqual((scaled[0]["x"], scaled[0]["y"]), (640.0, 360.0))
+        self.assertEqual(scaled[0]["time"], 1.0)
+        self.assertEqual(scaled[0]["button"], "right")
+        self.assertEqual((clicks[0]["x"], clicks[0]["y"]), (960, 540))
+
+    @patch.object(app, "get_main_display_size", return_value=(1280, 720))
+    def test_offers_scaled_clicks_for_changed_display(self, _display_size):
+        profile = {
+            "display": {"width": 1920, "height": 1080},
+            "clicks": [{"x": 960, "y": 540, "time": 0.5}],
+        }
+
+        with patch("builtins.input", return_value="s"):
+            clicks = app.prepare_clicks_for_display(profile)
+
+        self.assertEqual((clicks[0]["x"], clicks[0]["y"]), (640.0, 360.0))
+
+    @patch.object(app, "get_main_display_size", return_value=(1280, 720))
+    def test_can_cancel_changed_display_playback(self, _display_size):
+        profile = {
+            "display": {"width": 1920, "height": 1080},
+            "clicks": self.clicks,
+        }
+
+        with patch("builtins.input", return_value="c"):
+            self.assertIsNone(app.prepare_clicks_for_display(profile))
+
     def test_default_playback_options_are_simple(self):
         with patch("builtins.input", return_value=""):
             self.assertEqual(app.playback_options(), (1, 1.0, 0.0))
