@@ -78,7 +78,44 @@ class ProfileTests(unittest.TestCase):
     @patch.object(app, "click")
     def test_plays_click_sequence(self, mouse_click, _wait):
         self.assertTrue(app.play_clicks(self.clicks, speed=1.0))
-        mouse_click.assert_called_once_with(10.5, 20.25)
+        mouse_click.assert_called_once_with(10.5, 20.25, button="left")
+
+    @patch.object(app, "wait_or_escape", return_value=False)
+    @patch.object(app, "click")
+    def test_plays_right_click(self, mouse_click, _wait):
+        clicks = [{"x": 5, "y": 6, "time": 0.1, "button": "right"}]
+
+        self.assertTrue(app.play_clicks(clicks, speed=1.0))
+
+        mouse_click.assert_called_once_with(5.0, 6.0, button="right")
+
+    @patch.object(app.time, "sleep")
+    @patch.object(app, "get_mouse_location", return_value=(12.0, 34.0))
+    @patch.object(
+        app,
+        "is_mouse_button_down",
+        side_effect=[False, False, False, True, False, False],
+    )
+    @patch.object(app, "is_key_down", side_effect=[False, False, True])
+    def test_records_right_click(
+        self, _key_down, _button_down, _mouse_location, _sleep
+    ):
+        clicks = app.record_clicks()
+
+        self.assertEqual(len(clicks), 1)
+        self.assertEqual(clicks[0]["button"], "right")
+        self.assertEqual((clicks[0]["x"], clicks[0]["y"]), (12.0, 34.0))
+
+    def test_rejects_unsupported_mouse_button(self):
+        path = app.PROFILE_DIR / "unsupported.json"
+        path.write_text(
+            json.dumps(
+                {"clicks": [{"x": 1, "y": 2, "time": 0.1, "button": "middle"}]}
+            )
+        )
+
+        with self.assertRaises(ValueError):
+            app.load_profile(path)
 
     def test_moves_click_and_preserves_step_delays(self):
         clicks = [

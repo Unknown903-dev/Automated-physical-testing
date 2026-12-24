@@ -7,7 +7,7 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from keyboard import (
     ESCAPE,
@@ -16,7 +16,7 @@ from keyboard import (
     get_mouse_location,
     has_accessibility_permission,
     is_key_down,
-    is_left_mouse_down,
+    is_mouse_button_down,
 )
 
 
@@ -25,7 +25,13 @@ POLL_INTERVAL = 0.01
 MAX_RUNS = 100
 
 Profile = dict[str, Any]
-ClickData = dict[str, float]
+
+
+class ClickData(TypedDict, total=False):
+    x: float
+    y: float
+    time: float
+    button: str
 
 
 def profile_path(name: str) -> Path:
@@ -42,24 +48,28 @@ def available_profiles() -> list[Path]:
 
 
 def record_clicks() -> list[ClickData]:
-    """Record global left-button presses until Escape is pressed."""
+    """Record global left- and right-button presses until Escape is pressed."""
     clicks: list[ClickData] = []
-    was_down = is_left_mouse_down()
+    buttons = ("left", "right")
+    was_down = {button: is_mouse_button_down(button) for button in buttons}
     started_at = time.monotonic()
 
     while not is_key_down(ESCAPE):
-        is_down = is_left_mouse_down()
-        if is_down and not was_down:
-            x, y = get_mouse_location()
-            clicks.append(
-                {
-                    "x": round(x, 2),
-                    "y": round(y, 2),
-                    "time": round(time.monotonic() - started_at, 3),
-                }
-            )
-            print(f"  Saved click {len(clicks)}: ({x:.0f}, {y:.0f})")
-        was_down = is_down
+        for button in buttons:
+            is_down = is_mouse_button_down(button)
+            if is_down and not was_down[button]:
+                x, y = get_mouse_location()
+                clicks.append(
+                    {
+                        "x": round(x, 2),
+                        "y": round(y, 2),
+                        "time": round(time.monotonic() - started_at, 3),
+                        "button": button,
+                    }
+                )
+                label = f"{button.title()} click"
+                print(f"  Saved {label} {len(clicks)}: ({x:.0f}, {y:.0f})")
+            was_down[button] = is_down
         time.sleep(POLL_INTERVAL)
     return clicks
 
@@ -115,6 +125,8 @@ def load_profile(path: Path) -> Profile:
             float(click_data["y"])
             if "time" in click_data:
                 float(click_data["time"])
+            if click_data.get("button", "left") not in ("left", "right"):
+                raise ValueError("unsupported mouse button")
         return profile
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
         raise ValueError(f"Could not read profile '{path.stem}': {error}") from error
@@ -162,7 +174,7 @@ def create_profile() -> None:
         return
 
     print("\nSave mode starts in 3 seconds.")
-    print("Click every location you want to save, then press Escape to stop.\n")
+    print("Left- or right-click each location, then press Escape to stop.\n")
     time.sleep(3)
     print("Recording clicks now...")
     clicks = record_clicks()
@@ -239,7 +251,11 @@ def play_clicks(clicks: list[ClickData], speed: float) -> bool:
         delay = min(max(recorded_time - previous_time, 0.05) / speed, 5.0)
         if wait_or_escape(delay):
             return False
-        click(float(click_data["x"]), float(click_data["y"]))
+        click(
+            float(click_data["x"]),
+            float(click_data["y"]),
+            button=click_data.get("button", "left"),
+        )
         previous_time = recorded_time
         print(f"  Click {index}/{len(clicks)}")
     return True
@@ -337,7 +353,10 @@ def print_click_steps(clicks: list[ClickData]) -> None:
     ):
         x = float(click_data["x"])
         y = float(click_data["y"])
-        print(f"  {index}. ({x:.0f}, {y:.0f})  delay {delay:.2f}s")
+        button = click_data.get("button", "left")
+        print(
+            f"  {index}. {button.title()} ({x:.0f}, {y:.0f})  delay {delay:.2f}s"
+        )
 
 
 def choose_step(clicks: list[ClickData], prompt: str) -> int | None:
