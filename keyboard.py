@@ -65,6 +65,8 @@ kCGMouseButtonLeft = 0
 kCGEventRightMouseDown = 3
 kCGEventRightMouseUp = 4
 kCGMouseButtonRight = 1
+kCGEventLeftMouseDragged = 6
+kCGEventRightMouseDragged = 7
 
 kCGEventMouseMoved = 5
 kCGMouseEventClickState = 1
@@ -72,8 +74,18 @@ kCGMouseEventClickState = 1
 kCGEventFlagMaskCommand = 0x00100000
 
 MOUSE_BUTTONS = {
-    "left": (kCGMouseButtonLeft, kCGEventLeftMouseDown, kCGEventLeftMouseUp),
-    "right": (kCGMouseButtonRight, kCGEventRightMouseDown, kCGEventRightMouseUp),
+    "left": (
+        kCGMouseButtonLeft,
+        kCGEventLeftMouseDown,
+        kCGEventLeftMouseUp,
+        kCGEventLeftMouseDragged,
+    ),
+    "right": (
+        kCGMouseButtonRight,
+        kCGEventRightMouseDown,
+        kCGEventRightMouseUp,
+        kCGEventRightMouseDragged,
+    ),
 }
 
 # Mouse button state. The combined session state works for clicks made in any
@@ -120,7 +132,7 @@ def press_key(key_code):
 # Click at (x, y): move the cursor, then send button-down and button-up events.
 def click(x, y, clicks=1, button="left"):
     try:
-        button_code, mouse_down, mouse_up = MOUSE_BUTTONS[button]
+        button_code, mouse_down, mouse_up, _ = MOUSE_BUTTONS[button]
     except KeyError as error:
         raise ValueError(f"Unsupported mouse button: {button}") from error
 
@@ -136,6 +148,50 @@ def click(x, y, clicks=1, button="left"):
             cg.CGEventPost(kCGHIDEventTap, event)
             cg.CFRelease(event)
         time.sleep(0.05)
+
+
+def drag(start_x, start_y, end_x, end_y, duration=0.5, button="left", cancel=None):
+    """Drag between two points; always release the button before returning."""
+    try:
+        button_code, mouse_down, mouse_up, mouse_dragged = MOUSE_BUTTONS[button]
+    except KeyError as error:
+        raise ValueError(f"Unsupported mouse button: {button}") from error
+
+    start = CGPoint(start_x, start_y)
+    move = cg.CGEventCreateMouseEvent(None, kCGEventMouseMoved, start, button_code)
+    cg.CGEventPost(kCGHIDEventTap, move)
+    cg.CFRelease(move)
+    time.sleep(0.05)
+
+    down = cg.CGEventCreateMouseEvent(None, mouse_down, start, button_code)
+    cg.CGEventPost(kCGHIDEventTap, down)
+    cg.CFRelease(down)
+
+    steps = max(round(duration / 0.02), 1)
+    step_delay = duration / steps
+    last_point = start
+    completed = True
+    try:
+        for step in range(1, steps + 1):
+            if cancel and cancel():
+                completed = False
+                break
+            progress = step / steps
+            last_point = CGPoint(
+                start_x + (end_x - start_x) * progress,
+                start_y + (end_y - start_y) * progress,
+            )
+            event = cg.CGEventCreateMouseEvent(
+                None, mouse_dragged, last_point, button_code
+            )
+            cg.CGEventPost(kCGHIDEventTap, event)
+            cg.CFRelease(event)
+            time.sleep(step_delay)
+    finally:
+        up = cg.CGEventCreateMouseEvent(None, mouse_up, last_point, button_code)
+        cg.CGEventPost(kCGHIDEventTap, up)
+        cg.CFRelease(up)
+    return completed
 
 
 # Backward-compatible name used by older scripts.

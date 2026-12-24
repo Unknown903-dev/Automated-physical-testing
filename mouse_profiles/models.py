@@ -11,3 +11,7 @@ class ClickData(TypedDict, total=False):
     y: float
     time: float
     button: str
+    action: str
+    end_x: float
+    end_y: float
+    duration: float

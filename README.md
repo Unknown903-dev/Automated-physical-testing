@@ -1,6 +1,6 @@
 # Mouse Profile Recorder
 
-This macOS command-line tool records global mouse-click coordinates into named
+This macOS command-line tool records global mouse clicks and drags into named
 profiles and can replay any saved profile later.
 
 ## Run it
@@ -9,8 +9,8 @@ profiles and can replay any saved profile later.
 python3 read_coordinates.py
 ```
 
-Choose **Save a new profile**, enter a profile/file name, and left- or
-right-click the points you want to record. Press **Escape** to leave save mode.
+Choose **Save a new profile**, enter a profile/file name, and click or drag with
+either mouse button. Press **Escape** to leave save mode.
 Choose **Run a saved profile** to select and replay those clicks in the original
 order. Press **Escape** at any time to cancel playback. Once playback begins,
 deliberately moving the mouse also stops the sequence before the next click.

@@ -5,6 +5,7 @@ import time
 from keyboard import (
     ESCAPE,
     click,
+    drag,
     get_main_display_size,
     get_mouse_location,
     is_key_down,
@@ -16,13 +17,15 @@ from .models import ClickData, Profile
 
 POLL_INTERVAL = 0.01
 MOUSE_ABORT_DISTANCE = 25
+DRAG_RECORD_DISTANCE = 8
 
 
 def record_clicks() -> list[ClickData]:
-    """Record global left- and right-button presses until Escape is pressed."""
+    """Record global clicks and drags until Escape is pressed."""
     clicks: list[ClickData] = []
     buttons = ("left", "right")
     was_down = {button: is_mouse_button_down(button) for button in buttons}
+    pressed: dict[str, tuple[float, float, float, float]] = {}
     started_at = time.monotonic()
 
     while not is_key_down(ESCAPE):
@@ -30,16 +33,38 @@ def record_clicks() -> list[ClickData]:
             is_down = is_mouse_button_down(button)
             if is_down and not was_down[button]:
                 x, y = get_mouse_location()
-                clicks.append(
-                    {
-                        "x": round(x, 2),
-                        "y": round(y, 2),
-                        "time": round(time.monotonic() - started_at, 3),
-                        "button": button,
-                    }
-                )
-                label = f"{button.title()} click"
-                print(f"  Saved {label} {len(clicks)}: ({x:.0f}, {y:.0f})")
+                pressed_at = time.monotonic()
+                pressed[button] = (x, y, pressed_at - started_at, pressed_at)
+            elif not is_down and was_down[button] and button in pressed:
+                end_x, end_y = get_mouse_location()
+                start_x, start_y, recorded_time, pressed_at = pressed.pop(button)
+                duration = max(time.monotonic() - pressed_at, 0)
+                distance_squared = (end_x - start_x) ** 2 + (end_y - start_y) ** 2
+                click_data: ClickData = {
+                    "x": round(start_x, 2),
+                    "y": round(start_y, 2),
+                    "time": round(recorded_time, 3),
+                    "button": button,
+                }
+                if distance_squared > DRAG_RECORD_DISTANCE**2:
+                    click_data.update(
+                        {
+                            "action": "drag",
+                            "end_x": round(end_x, 2),
+                            "end_y": round(end_y, 2),
+                            "duration": round(duration, 3),
+                        }
+                    )
+                    label = f"{button.title()} drag"
+                    location = (
+                        f"({start_x:.0f}, {start_y:.0f}) -> "
+                        f"({end_x:.0f}, {end_y:.0f})"
+                    )
+                else:
+                    label = f"{button.title()} click"
+                    location = f"({start_x:.0f}, {start_y:.0f})"
+                clicks.append(click_data)
+                print(f"  Saved {label} {len(clicks)}: {location}")
             was_down[button] = is_down
         time.sleep(POLL_INTERVAL)
     return clicks
@@ -101,45 +126,81 @@ def scale_clicks(
         scaled_click = click_data.copy()
         scaled_click["x"] = round(float(click_data["x"]) * x_scale, 2)
         scaled_click["y"] = round(float(click_data["y"]) * y_scale, 2)
+        if click_data.get("action") == "drag":
+            scaled_click["end_x"] = round(float(click_data["end_x"]) * x_scale, 2)
+            scaled_click["end_y"] = round(float(click_data["end_y"]) * y_scale, 2)
         scaled_clicks.append(scaled_click)
     return scaled_clicks
 
 
+def action_end_position(click_data: ClickData) -> tuple[float, float]:
+    if click_data.get("action") == "drag":
+        return float(click_data["end_x"]), float(click_data["end_y"])
+    return float(click_data["x"]), float(click_data["y"])
+
+
+def action_duration(click_data: ClickData) -> float:
+    if click_data.get("action") == "drag":
+        return max(float(click_data["duration"]), 0)
+    return 0.0
+
+
+def perform_action(click_data: ClickData, speed: float = 1.0) -> bool:
+    """Perform one click or drag; return False when a drag is cancelled."""
+    button = click_data.get("button", "left")
+    if click_data.get("action") == "drag":
+        duration = min(max(float(click_data["duration"]) / speed, 0.05), 5.0)
+        return drag(
+            float(click_data["x"]),
+            float(click_data["y"]),
+            float(click_data["end_x"]),
+            float(click_data["end_y"]),
+            duration=duration,
+            button=button,
+            cancel=lambda: is_key_down(ESCAPE),
+        )
+    click(float(click_data["x"]), float(click_data["y"]), button=button)
+    return True
+
+
 def play_clicks(clicks: list[ClickData], speed: float) -> bool:
     """Play one sequence; return False if the user cancels playback."""
-    previous_time = 0.0
+    previous_end_time = 0.0
     expected_position = get_mouse_location()
     for index, click_data in enumerate(clicks, start=1):
-        recorded_time = float(click_data.get("time", previous_time))
-        delay = min(max(recorded_time - previous_time, 0.05) / speed, 5.0)
+        recorded_time = float(click_data.get("time", previous_end_time + 0.05))
+        delay = min(max(recorded_time - previous_end_time, 0.05) / speed, 5.0)
         if wait_for_playback_abort(delay, expected_position):
             return False
-        x = float(click_data["x"])
-        y = float(click_data["y"])
-        click(x, y, button=click_data.get("button", "left"))
-        expected_position = (x, y)
-        previous_time = recorded_time
-        print(f"  Click {index}/{len(clicks)}")
+        if not perform_action(click_data, speed):
+            return False
+        expected_position = action_end_position(click_data)
+        previous_end_time = recorded_time + action_duration(click_data)
+        action = click_data.get("action", "click").title()
+        print(f"  {action} {index}/{len(clicks)}")
     return True
 
 
 def click_delays(clicks: list[ClickData]) -> list[float]:
     """Return the delay before each click, including older untimed profiles."""
     delays = []
-    previous_time = 0.0
+    previous_end_time = 0.0
     for click_data in clicks:
-        recorded_time = float(click_data.get("time", previous_time + 0.05))
-        delays.append(max(recorded_time - previous_time, 0.05))
-        previous_time = max(recorded_time, previous_time)
+        recorded_time = float(click_data.get("time", previous_end_time + 0.05))
+        delays.append(max(recorded_time - previous_end_time, 0.05))
+        previous_end_time = max(
+            recorded_time + action_duration(click_data), previous_end_time
+        )
     return delays
 
 
 def apply_click_delays(clicks: list[ClickData], delays: list[float]) -> None:
     """Convert per-click delays back to the profile's cumulative timestamps."""
-    elapsed = 0.0
+    previous_end_time = 0.0
     for click_data, delay in zip(clicks, delays):
-        elapsed += delay
-        click_data["time"] = round(elapsed, 3)
+        recorded_time = previous_end_time + delay
+        click_data["time"] = round(recorded_time, 3)
+        previous_end_time = recorded_time + action_duration(click_data)
 
 
 def move_click(clicks: list[ClickData], source: int, destination: int) -> None:

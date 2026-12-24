@@ -73,7 +73,7 @@ def create_profile() -> None:
         return
 
     print("\nSave mode starts in 3 seconds.")
-    print("Left- or right-click each location, then press Escape to stop.\n")
+    print("Click or drag with either mouse button, then press Escape to stop.\n")
     time.sleep(3)
     print("Recording clicks now...")
     clicks = automation.record_clicks()
@@ -82,7 +82,7 @@ def create_profile() -> None:
         return
 
     saved_path = storage.save_profile(name, clicks)
-    print(f"Saved {len(clicks)} click(s) as '{saved_path.stem}'.")
+    print(f"Saved {len(clicks)} step(s) as '{saved_path.stem}'.")
 
 
 def playback_options() -> tuple[int, float, float]:
@@ -168,7 +168,7 @@ def run_profile() -> None:
             return
         storage.record_run_result(path, profile, "completed")
         if run_number < runs:
-            final_position = (float(clicks[-1]["x"]), float(clicks[-1]["y"]))
+            final_position = automation.action_end_position(clicks[-1])
             if automation.wait_for_playback_abort(gap, final_position):
                 print("Playback cancelled.")
                 return
@@ -178,7 +178,7 @@ def run_profile() -> None:
 def print_profile_details(path: Path, profile: Profile) -> None:
     print(f"\nProfile: {profile.get('name') or path.stem}")
     print(f"File: {path.name}")
-    print(f"Clicks: {len(profile['clicks'])}")
+    print(f"Steps: {len(profile['clicks'])}")
     if profile.get("created_at"):
         print(f"Created: {profile['created_at']}")
     display = profile.get("display")
@@ -198,16 +198,24 @@ def print_profile_details(path: Path, profile: Profile) -> None:
 
 
 def print_click_steps(clicks: list[ClickData]) -> None:
-    print("\nClick steps:")
+    print("\nProfile steps:")
     for index, (click_data, delay) in enumerate(
         zip(clicks, automation.click_delays(clicks)), start=1
     ):
         x = float(click_data["x"])
         y = float(click_data["y"])
         button = click_data.get("button", "left")
-        print(
-            f"  {index}. {button.title()} ({x:.0f}, {y:.0f})  delay {delay:.2f}s"
-        )
+        if click_data.get("action") == "drag":
+            end_x = float(click_data["end_x"])
+            end_y = float(click_data["end_y"])
+            duration = float(click_data["duration"])
+            description = (
+                f"{button.title()} drag ({x:.0f}, {y:.0f}) -> "
+                f"({end_x:.0f}, {end_y:.0f}) over {duration:.2f}s"
+            )
+        else:
+            description = f"{button.title()} click ({x:.0f}, {y:.0f})"
+        print(f"  {index}. {description}  delay {delay:.2f}s")
 
 
 def choose_step(clicks: list[ClickData], prompt: str) -> int | None:
@@ -229,17 +237,15 @@ def preview_step(profile: Profile, position: int) -> bool:
         return False
 
     click_data = clicks[position]
-    button = click_data.get("button", "left")
     print(f"Testing step {position + 1} in 3 seconds. Press Escape to cancel.")
     if automation.wait_or_escape(3):
         print("Preview cancelled.")
         return False
-    automation.click(
-        float(click_data["x"]),
-        float(click_data["y"]),
-        button=button,
-    )
-    print(f"Step {position + 1} tested ({button} click).")
+    if not automation.perform_action(click_data):
+        print("Preview cancelled.")
+        return False
+    action = click_data.get("action", "click")
+    print(f"Step {position + 1} tested ({action}).")
     return True
 
 
@@ -313,7 +319,7 @@ def manage_profiles() -> None:
     while True:
         print_profile_details(path, profile)
         choice = input(
-            "[e] Edit clicks  [r] Rename  [d] Delete  [b] Back: "
+            "[e] Edit steps  [r] Rename  [d] Delete  [b] Back: "
         ).strip().lower()
         if choice == "e":
             edit_profile_steps(path, profile)

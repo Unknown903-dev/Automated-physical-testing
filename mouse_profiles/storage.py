@@ -75,6 +75,14 @@ def _validate_profile(profile: Profile) -> None:
             float(click_data["time"])
         if click_data.get("button", "left") not in ("left", "right"):
             raise ValueError("unsupported mouse button")
+        action = click_data.get("action", "click")
+        if action not in ("click", "drag"):
+            raise ValueError("unsupported mouse action")
+        if action == "drag":
+            float(click_data["end_x"])
+            float(click_data["end_y"])
+            if float(click_data["duration"]) < 0:
+                raise ValueError("drag duration cannot be negative")
 
     run_history = profile.get("run_history")
     if run_history is None:
@@ -91,8 +99,8 @@ def describe_profile(path: Path) -> str:
     try:
         profile = load_profile(path)
         count = len(profile["clicks"])
-        click_label = "click" if count == 1 else "clicks"
-        return f"{path.stem} ({count} {click_label})"
+        step_label = "step" if count == 1 else "steps"
+        return f"{path.stem} ({count} {step_label})"
     except ValueError:
         return f"{path.stem} (unreadable)"
 
