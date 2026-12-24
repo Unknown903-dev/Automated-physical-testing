@@ -293,6 +293,101 @@ def print_profile_details(path: Path, profile: Profile) -> None:
         print(f"Display: {display.get('width')} x {display.get('height')}")
 
 
+def click_delays(clicks: list[ClickData]) -> list[float]:
+    """Return the delay before each click, including older untimed profiles."""
+    delays = []
+    previous_time = 0.0
+    for click_data in clicks:
+        recorded_time = float(click_data.get("time", previous_time + 0.05))
+        delays.append(max(recorded_time - previous_time, 0.05))
+        previous_time = max(recorded_time, previous_time)
+    return delays
+
+
+def apply_click_delays(clicks: list[ClickData], delays: list[float]) -> None:
+    """Convert per-click delays back to the profile's cumulative timestamps."""
+    elapsed = 0.0
+    for click_data, delay in zip(clicks, delays):
+        elapsed += delay
+        click_data["time"] = round(elapsed, 3)
+
+
+def move_click(clicks: list[ClickData], source: int, destination: int) -> None:
+    """Move a click using zero-based positions while preserving its delay."""
+    delays = click_delays(clicks)
+    click_data = clicks.pop(source)
+    delay = delays.pop(source)
+    clicks.insert(destination, click_data)
+    delays.insert(destination, delay)
+    apply_click_delays(clicks, delays)
+
+
+def delete_click(clicks: list[ClickData], position: int) -> None:
+    """Delete a click using a zero-based position and keep remaining timing."""
+    delays = click_delays(clicks)
+    clicks.pop(position)
+    delays.pop(position)
+    apply_click_delays(clicks, delays)
+
+
+def print_click_steps(clicks: list[ClickData]) -> None:
+    print("\nClick steps:")
+    for index, (click_data, delay) in enumerate(
+        zip(clicks, click_delays(clicks)), start=1
+    ):
+        x = float(click_data["x"])
+        y = float(click_data["y"])
+        print(f"  {index}. ({x:.0f}, {y:.0f})  delay {delay:.2f}s")
+
+
+def choose_step(clicks: list[ClickData], prompt: str) -> int | None:
+    """Ask for a displayed step number and return its zero-based position."""
+    while True:
+        value = input(f"{prompt} (1-{len(clicks)}, or b to cancel): ").strip().lower()
+        if value == "b":
+            return None
+        if value.isdigit() and 1 <= int(value) <= len(clicks):
+            return int(value) - 1
+        print("Please enter one of the step numbers shown above.")
+
+
+def save_edited_profile(path: Path, profile: Profile) -> None:
+    profile["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    write_profile(path, profile)
+
+
+def edit_profile_steps(path: Path, profile: Profile) -> None:
+    clicks = profile["clicks"]
+    while True:
+        print_click_steps(clicks)
+        choice = input("[m] Move  [d] Delete  [b] Back: ").strip().lower()
+        if choice == "m":
+            source = choose_step(clicks, "Step to move")
+            if source is None:
+                continue
+            destination = choose_step(clicks, "New position")
+            if destination is None:
+                continue
+            move_click(clicks, source, destination)
+            save_edited_profile(path, profile)
+            print("Step moved.")
+        elif choice == "d":
+            if len(clicks) == 1:
+                print("A profile must contain at least one click.")
+                continue
+            position = choose_step(clicks, "Step to delete")
+            if position is None:
+                continue
+            if confirm(f"Delete step {position + 1}?"):
+                delete_click(clicks, position)
+                save_edited_profile(path, profile)
+                print("Step deleted.")
+        elif choice == "b":
+            return
+        else:
+            print("Please choose m, d, or b.")
+
+
 def rename_profile(path: Path, profile: Profile) -> Path:
     new_name = input("New profile name: ").strip()
     try:
@@ -324,8 +419,12 @@ def manage_profiles() -> None:
 
     while True:
         print_profile_details(path, profile)
-        choice = input("[r] Rename  [d] Delete  [b] Back: ").strip().lower()
-        if choice == "r":
+        choice = input(
+            "[e] Edit clicks  [r] Rename  [d] Delete  [b] Back: "
+        ).strip().lower()
+        if choice == "e":
+            edit_profile_steps(path, profile)
+        elif choice == "r":
             path = rename_profile(path, profile)
         elif choice == "d":
             if confirm(f"Delete '{path.stem}' permanently?"):
@@ -335,7 +434,7 @@ def manage_profiles() -> None:
         elif choice == "b":
             return
         else:
-            print("Please choose r, d, or b.")
+            print("Please choose e, r, d, or b.")
 
 
 def show_permission_warning() -> None:
