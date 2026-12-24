@@ -26,7 +26,9 @@ of the most recent run.
 Profiles are JSON files created in the local `profiles/` directory. That
 directory is ignored by Git so machine-specific coordinates are not committed.
 New profiles remember the main display size and warn before running if that
-size has changed.
+size has changed. When it changes, you can scale the coordinates for that run,
+use the original coordinates, or cancel. Scaling never modifies the saved
+profile.
 
 ## macOS permission
 
