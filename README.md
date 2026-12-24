@@ -12,7 +12,8 @@ python3 read_coordinates.py
 Choose **Save a new profile**, enter a profile/file name, and left- or
 right-click the points you want to record. Press **Escape** to leave save mode.
 Choose **Run a saved profile** to select and replay those clicks in the original
-order. Press **Escape** at any time to cancel playback.
+order. Press **Escape** at any time to cancel playback. Once playback begins,
+deliberately moving the mouse also stops the sequence before the next click.
 
 Playback runs once at normal speed by default. Before playback, enter `c` only
 if you want to change the speed, repeat the profile, or add time between runs.
