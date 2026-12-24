@@ -484,12 +484,40 @@ def save_edited_profile(path: Path, profile: Profile) -> None:
     write_profile(path, profile)
 
 
+def preview_step(profile: Profile, position: int) -> bool:
+    """Preview one click; return False when the user cancels."""
+    clicks = prepare_clicks_for_display(profile)
+    if clicks is None:
+        print("Preview cancelled.")
+        return False
+
+    click_data = clicks[position]
+    button = click_data.get("button", "left")
+    print(f"Testing step {position + 1} in 3 seconds. Press Escape to cancel.")
+    if wait_or_escape(3):
+        print("Preview cancelled.")
+        return False
+    click(
+        float(click_data["x"]),
+        float(click_data["y"]),
+        button=button,
+    )
+    print(f"Step {position + 1} tested ({button} click).")
+    return True
+
+
 def edit_profile_steps(path: Path, profile: Profile) -> None:
     clicks = profile["clicks"]
     while True:
         print_click_steps(clicks)
-        choice = input("[m] Move  [d] Delete  [b] Back: ").strip().lower()
-        if choice == "m":
+        choice = input(
+            "[t] Test  [m] Move  [d] Delete  [b] Back: "
+        ).strip().lower()
+        if choice == "t":
+            position = choose_step(clicks, "Step to test")
+            if position is not None:
+                preview_step(profile, position)
+        elif choice == "m":
             source = choose_step(clicks, "Step to move")
             if source is None:
                 continue
@@ -513,7 +541,7 @@ def edit_profile_steps(path: Path, profile: Profile) -> None:
         elif choice == "b":
             return
         else:
-            print("Please choose m, d, or b.")
+            print("Please choose t, m, d, or b.")
 
 
 def rename_profile(path: Path, profile: Profile) -> Path:

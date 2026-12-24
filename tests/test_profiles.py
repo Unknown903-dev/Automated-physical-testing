@@ -268,6 +268,29 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual([item["x"] for item in saved_profile["clicks"]], [2, 1])
         self.assertIn("updated_at", saved_profile)
 
+    @patch.object(app, "wait_or_escape", return_value=False)
+    @patch.object(app, "click")
+    def test_previews_selected_right_click(self, mouse_click, _wait):
+        profile = {
+            "clicks": [
+                {"x": 5, "y": 6, "time": 0.2, "button": "right"},
+            ]
+        }
+
+        self.assertTrue(app.preview_step(profile, 0))
+
+        mouse_click.assert_called_once_with(5.0, 6.0, button="right")
+        self.assertNotIn("run_history", profile)
+
+    @patch.object(app, "wait_or_escape", return_value=True)
+    @patch.object(app, "click")
+    def test_can_cancel_step_preview(self, mouse_click, _wait):
+        profile = {"clicks": self.clicks}
+
+        self.assertFalse(app.preview_step(profile, 0))
+
+        mouse_click.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
